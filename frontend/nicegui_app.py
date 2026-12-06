@@ -168,7 +168,8 @@ async def load_session(sid: str) -> None:
 # shared layout
 # ---------------------------------------------------------------------------
 
-CSS = """<link rel="preload" href="/job-static/material-icons.woff2" as="font" type="font/woff2" crossorigin>
+CSS = """<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preload" href="/job-static/material-icons.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   @font-face {
     font-family: "JobIcons";
@@ -297,6 +298,114 @@ CSS = """<link rel="preload" href="/job-static/material-icons.woff2" as="font" t
 
   /* tab scroll arrows (chevron_left/right) are noise with 2 tabs — hide */
   .q-tabs__arrow { display: none !important; }
+  /* search row: input shrinks, button stays on the line */
+  .search-row { flex-wrap: nowrap; }
+  .search-row .q-field { flex: 1 1 auto; min-width: 0; }
+
+  /* ==================== responsive: tablet ==================== */
+  @media (max-width: 1024px) {
+    .cards { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .main { padding: 22px 22px; }
+    .h1 { font-size: 27px; }
+  }
+
+  /* ==================== responsive: phone ==================== */
+  @media (max-width: 820px) {
+    /* nothing may push the page wider than the phone screen */
+    html, body { overflow-x: hidden; max-width: 100%; }
+    /* sidebar becomes a compact sticky top bar with a scrollable nav row */
+    .layout { flex-direction: column; height: auto; min-height: 100vh;
+              min-height: 100dvh; overflow: visible;
+              width: 100% !important; max-width: 100% !important;
+              min-width: 0 !important; }
+    /* NiceGUI wraps pages in a flex column; every flex item there defaults to
+       min-width:auto and would refuse to shrink below its content width */
+    .nicegui-content, .q-page, .q-page-container {
+      min-width: 0 !important; max-width: 100% !important;
+      padding: 0 !important; }
+    .sidebar {
+      width: 100%; min-width: 0; padding: 10px 12px 8px;
+      flex-direction: column; overflow: visible; gap: 6px;
+      position: sticky; top: 0; z-index: 100;
+      box-shadow: 0 2px 10px rgba(2, 6, 23, .25);
+    }
+    .brand { font-size: 15px; margin-bottom: 2px; }
+    .profile, .side-foot { display: none; }
+    .menu {
+      flex-direction: row; gap: 6px; margin-top: 2px;
+      overflow-x: auto; overflow-y: hidden; padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch; scrollbar-width: none;
+      scroll-snap-type: x proximity;
+    }
+    .menu::-webkit-scrollbar { display: none; }
+    .mi { white-space: nowrap; padding: 7px 11px; font-size: 13.5px;
+          scroll-snap-align: start; }
+    .mi .ic { width: auto; }
+
+    /* min-width:0 is the key: flex items otherwise refuse to shrink below
+       their content width and the whole page scrolls sideways */
+    .main { padding: 16px 14px 40px; overflow: visible; flex: 1 0 auto;
+            width: 100% !important; max-width: 100% !important;
+            min-width: 0 !important; box-sizing: border-box; }
+    .main > *, .q-card, .nicegui-card, .q-field, .q-uploader { min-width: 0 !important; }
+    .greet { font-size: 18px !important; }
+    /* NiceGUI rows/columns must wrap instead of forcing a wide line */
+    .nicegui-row, .row { flex-wrap: wrap !important; }
+    .nicegui-column, .column { flex: 1 1 100% !important;
+                                max-width: 100% !important; min-width: 0 !important; }
+    .search-row { flex-wrap: nowrap !important; }
+    /* chip groups wrap their own text (job-card match chips stay one line) */
+    .chips .chip { white-space: normal; overflow-wrap: anywhere; }
+    .q-tabs__content { flex-wrap: wrap; }
+    .q-tabs__content .q-tab { padding: 0 10px; }
+    .q-tab__label { font-size: 13px; }
+    img, video, canvas { max-width: 100%; height: auto; }
+    .h1 { font-size: 23px; margin-bottom: 12px; }
+    .panel, .card { padding: 13px 14px; }
+    .card .val { font-size: 22px; }
+    .score { font-size: 30px; }
+    .score-row { flex-wrap: wrap; gap: 10px 14px; }
+    .score-row .track { min-width: 140px; }
+    .p-title { font-size: 15px; }
+    .chips { gap: 5px; }
+    .chip { font-size: 12px; padding: 3px 9px; white-space: nowrap;
+            max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .cap { font-size: 12px; }
+    .btn-link { padding: 8px 12px; font-size: 12.5px; }
+
+    /* Quasar bits: keep everything inside the viewport */
+    .q-card { padding: 12px !important; }
+    .q-card__section { padding: 4px 0 !important; }
+    .q-card__section:first-child { padding-top: 0 !important; }
+    .q-card__section:last-child { padding-bottom: 0 !important; }
+    .q-field, .q-btn, .q-select, .q-textarea { max-width: 100%; }
+    /* Quasar tables size to their content — keep them inside the card and
+       let the table itself scroll sideways instead of the whole page */
+    .q-table__container { max-width: 100% !important; min-width: 0 !important; }
+    .q-table__middle { max-width: 100% !important; overflow-x: auto !important;
+                       -webkit-overflow-scrolling: touch; }
+    .q-table { min-width: 0 !important; }
+    .q-table th, .q-table td { white-space: normal !important; }
+    .q-dialog__inner > .q-card { min-width: 0 !important; }
+    .q-uploader__header { min-height: 46px !important; }
+  }
+
+  @media (max-width: 480px) {
+    .cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .card { padding: 11px 12px; }
+    .card .val { font-size: 20px; }
+    .card .lbl { font-size: 11.5px; }
+    .card .hint { font-size: 11px; }
+    .h1 { font-size: 20px; }
+    .brand { font-size: 14px; }
+    .mi { font-size: 12.5px; padding: 6px 9px; }
+    .score { font-size: 26px; }
+    .main { padding: 12px 10px 40px; }
+  }
+
+  @media (max-width: 360px) {
+    .cards { grid-template-columns: 1fr; }
+  }
 
   /* ---- uploaders: clean dropzone, tidy header, stable layout ---- */
   .q-uploader {
@@ -479,8 +588,9 @@ async def page_dashboard() -> None:
 
         if not sid:
             ng_html(
-                '<div style="font-size:22px;font-weight:700;color:#1e293b;'
-                'margin-bottom:6px;">👋 Welcome to Job Assistant Platform</div>'
+                '<div class="greet" style="font-size:22px;font-weight:700;'
+                'color:#1e293b;margin-bottom:6px;">'
+                '👋 Welcome to Job Assistant Platform</div>'
             )
             ng_html(
                 '<div style="color:#475569;font-size:15px;margin-bottom:18px;">'
@@ -1199,7 +1309,8 @@ async def page_jobs() -> None:
                     '<code>.env.example</code>) for live jobs.</div>')
 
         # ---- search bar: job role or company ----
-        with ui.row().classes("w-full items-center no-wrap q-gutter-sm q-mt-sm"):
+        with ui.row().classes(
+                "w-full items-center no-wrap q-gutter-sm q-mt-sm search-row"):
             search_in = ui.input(
                 placeholder="Search by job role or company…"
             ).props("outlined dense clearable debounce=350").classes("col")
@@ -1332,51 +1443,6 @@ async def page_jobs() -> None:
 
         _render_links(jobs_data)
         _render("")
-
-        ng_html('<div class="sec" style="font-size:17px;">All postings</div>')
-        try:
-            sessions = (await api("GET", "/api/sessions")).get("sessions", [])
-        except RuntimeError as exc:
-            ui.notify(str(exc)[:300], color="negative")
-            sessions = []
-        if not sessions:
-            ng_html('<div class="cap">Nothing here yet.</div>')
-        else:
-            labels = {
-                f"📋 {s['jd_filename'] or '—'} · {s['id'][:8]} · "
-                f"{str(s['created_at'])[:10]} · {s['status']}": s["id"]
-                for s in sessions
-            }
-            sel = ui.select(options=list(labels.keys()),
-                            value=next(iter(labels))).classes("w-full")
-
-            async def open_selected() -> None:
-                target = labels.get(sel.value)
-                if not target:
-                    return
-                await load_session(target)
-                ui.navigate.to("/")
-            ui.button("↗ Open selected", on_click=open_selected,
-                      color="primary").props("outline")
-
-            ui.table(
-                columns=[
-                    {"name": "id", "label": "Session", "field": "id",
-                     "align": "left"},
-                    {"name": "jd", "label": "Job description",
-                     "field": "jd_filename", "align": "left"},
-                    {"name": "created", "label": "Created",
-                     "field": "created", "align": "left"},
-                    {"name": "status", "label": "Status", "field": "status",
-                     "align": "left"},
-                ],
-                rows=[{"id": s["id"][:8],
-                       "jd_filename": s["jd_filename"] or "—",
-                       "created": str(s["created_at"])[:16],
-                       "status": s["status"]} for s in sessions],
-                row_key="id",
-            ).classes("w-full")
-
 
 # ---------------------------------------------------------------------------
 # Reports (interview practice + final report)
