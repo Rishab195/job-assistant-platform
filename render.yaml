@@ -4,11 +4,14 @@ services:
   # ---- FastAPI backend ----
   - type: web
     name: job-assistant-api
-    runtime: docker
+    runtime: python
     plan: free
+    buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.11"
       - key: DATABASE_URL
         value: sqlite:///./data/dev.db
       - key: LLM_PROVIDER
@@ -25,11 +28,14 @@ services:
   # ---- NiceGUI frontend ----
   - type: web
     name: job-assistant-ui
-    runtime: docker
+    runtime: python
     plan: free
+    buildCommand: pip install -r requirements.txt
     startCommand: python frontend/nicegui_app.py
     healthCheckPath: /
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.11"
       # Render gives every service a public https://<name>.onrender.com URL
       - key: NICEGUI_API_URL
         value: https://job-assistant-api.onrender.com
