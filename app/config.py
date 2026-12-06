@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     gemini_embedding_model: str = "models/gemini-embedding-001"
 
+    # Job search providers (optional — built-in demo listings without keys)
+    adzuna_app_id: str = ""
+    adzuna_app_key: str = ""
+    adzuna_country: str = "in"
+    jooble_key: str = ""
+
     # App behaviour
     max_history_messages: int = 12
     upload_dir: str = "data/uploads"

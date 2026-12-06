@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.database import Base, engine
 from app.llm import has_llm_key
-from app.routers import agent_chat, analysis, interview, resume, sessions
+from app.routers import agent_chat, analysis, interview, jobs, resume, sessions
 from app.schemas import HealthOut
 
 logging.basicConfig(level=logging.INFO)
@@ -59,6 +59,7 @@ app.include_router(analysis.router, prefix=API_PREFIX)
 app.include_router(agent_chat.router, prefix=API_PREFIX)
 app.include_router(interview.router, prefix=API_PREFIX)
 app.include_router(resume.router, prefix=API_PREFIX)
+app.include_router(jobs.router, prefix=API_PREFIX)
 
 
 @app.get("/health", response_model=HealthOut, tags=["meta"])

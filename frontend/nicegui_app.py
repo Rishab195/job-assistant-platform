@@ -15,6 +15,7 @@ Updates vs. the Streamlit UI:
 from __future__ import annotations
 
 import asyncio
+import html
 import inspect
 import os
 from typing import Any
@@ -277,6 +278,9 @@ CSS = """<link rel="preload" href="/job-static/material-icons.woff2" as="font" t
     -webkit-font-smoothing: antialiased;
   }
 
+  /* tab scroll arrows (chevron_left/right) are noise with 2 tabs — hide */
+  .q-tabs__arrow { display: none !important; }
+
   /* ---- uploaders: clean dropzone, tidy header, stable layout ---- */
   .q-uploader {
     width: 100% !important;
@@ -470,9 +474,8 @@ async def page_dashboard() -> None:
                         resume=e.files[-1]),
                 ).props("accept=.pdf,.docx,.txt").classes("w-full")
 
-                ui.separator().classes("q-mt-md")
                 ui.label("Job description").classes(
-                    "text-weight-bold text-body1 q-mt-sm")
+                    "text-weight-bold text-body1 q-mt-md")
                 with ui.tabs(value="jd_file") as jd_tabs:
                     ui.tab("jd_file", "📁 Upload file")
                     ui.tab("jd_text", "📋 Paste text")
@@ -1038,6 +1041,70 @@ async def page_jobs() -> None:
         elif sid:
             ui.notify("Run the Analysis page to extract structured "
                       "requirements.", color="warning")
+
+        # --- live/sample job matches (Adzuna/Jooble/demo + deep links) ---
+        ng_html('<div class="sec" style="font-size:17px;">'
+                'Jobs matching your resume</div>')
+        try:
+            jobs_data = await api(
+                "GET", "/api/jobs/matches",
+                params={"session_id": sid} if sid else {},
+            )
+        except RuntimeError as exc:
+            ui.notify(str(exc)[:300], color="negative")
+            jobs_data = {}
+        jobs = jobs_data.get("jobs") or []
+        if jobs and not jobs_data.get("providers_configured"):
+            ng_html('<div class="cap">Sample listings shown — add free '
+                    'Adzuna/Jooble API keys in <code>.env</code> (see '
+                    '<code>.env.example</code>) for live jobs.</div>')
+        for j in jobs:
+            score = j.get("match_score")
+            chip_cls = "pref" if (score or 0) >= 60 else "warn"
+            with ui.card().classes("w-full q-pa-md").style("border-radius:12px"):
+                with ui.row().classes("items-center w-full no-wrap q-gutter-md"):
+                    ng_html('<div class="p-title" style="flex:1;">'
+                            + html.escape(j.get("title") or "Untitled role")
+                            + '</div>')
+                    if score is not None:
+                        ng_html(f'<span class="chip {chip_cls}">'
+                                f'{score}% match</span>')
+                ng_html(
+                    '<div class="cap">'
+                    + html.escape(j.get("company") or "—") + ' · '
+                    + html.escape(j.get("location") or "—") + ' · posted '
+                    + html.escape(str(j.get("posted_at") or "—")) + ' · Job ID: '
+                    + html.escape(str(j.get("id") or "—")) + ' · source: '
+                    + html.escape(str(j.get("source") or "—"))
+                    + '</div>'
+                )
+                if j.get("salary"):
+                    ng_html('<div class="cap">'
+                            + html.escape(str(j["salary"])) + '</div>')
+                if j.get("description"):
+                    ng_html('<div class="cap">'
+                            + html.escape(str(j["description"])) + '</div>')
+                if j.get("apply_url"):
+                    ui.button(
+                        "Apply ↗",
+                        on_click=lambda u=j["apply_url"]: ui.open(u),
+                    ).props("outline color=primary size=sm")
+        deep = jobs_data.get("deep_links") or {}
+        if deep:
+            ng_html('<div class="sec">Search directly on</div>')
+            with ui.row().classes("q-gutter-sm"):
+                for _label, _url in deep.items():
+                    ui.button(
+                        f"{_label} ↗",
+                        on_click=lambda u=_url: ui.open(u),
+                    ).props("outline size=sm")
+        attr = jobs_data.get("attribution")
+        if attr:
+            ng_html('<div class="cap"><a href="'
+                    + html.escape(attr.get("url") or "#")
+                    + '" target="_blank" rel="noopener">'
+                    + html.escape(attr.get("label") or "")
+                    + '</a></div>')
 
         ng_html('<div class="sec" style="font-size:17px;">All postings</div>')
         try:
