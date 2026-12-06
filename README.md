@@ -145,6 +145,15 @@ runs **automatically** right after a session is created (no extra clicks),
 and the sidebar profile header shows the candidate's name parsed from the
 resume.
 
+**The job description is optional.** Upload only a resume and the agent runs
+in **ATS mode** instead: a deterministic parser audit (contact info, standard
+sections, length, bullets, quantified achievements, action verbs, clean text)
+blended with an LLM quality pass produces the ATS score, plus resume fixes and
+job-opening recommendations based on the resume's own skills and latest role.
+
+**Job Postings ordering:** listings are sorted by **resume match score first,
+posting date second** — the strongest fit on top, newest first within a tie.
+
 ### Configuration (`.env`)
 
 | Var | Default | Notes |

@@ -73,17 +73,21 @@ async def create_session(
         jd_ext = ".txt"
         jd_filename = "pasted_job_description.txt"
     else:
-        raise HTTPException(
-            422,
-            "Provide the job description as a file (PDF/DOCX/TXT) or as pasted text.",
-        )
+        # JD is optional: resume-only sessions get an ATS score + job
+        # recommendations instead of a JD fit analysis.
+        jd_bytes = None
+        jd_ext = ""
+        jd_filename = ""
 
     # extract text (PyMuPDF / python-docx / plain decode)
     try:
         resume_text, resume_pages = extract_document(
             resume.filename or f"resume{resume_ext}", resume_bytes
         )
-        jd_text, jd_pages = extract_document(jd_filename, jd_bytes)
+        if jd_bytes is not None:
+            jd_text, jd_pages = extract_document(jd_filename, jd_bytes)
+        else:
+            jd_text, jd_pages = "", 0
     except PdfExtractionError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -94,7 +98,7 @@ async def create_session(
             "PDF). OCR is not part of this stack — please upload a text-based "
             "PDF, a DOCX or a TXT file.",
         )
-    if len(jd_text) < MIN_TEXT_CHARS:
+    if jd_bytes is not None and len(jd_text) < MIN_TEXT_CHARS:
         raise HTTPException(
             422,
             "Job description has almost no extractable text (scanned/image "
@@ -118,7 +122,11 @@ async def create_session(
     # persist files
     base = Path(settings.upload_dir) / session.id
     session.resume_path = str(save_upload(base, session.resume_filename, resume_bytes))
-    session.jd_path = str(save_upload(base, jd_filename, jd_bytes))
+    session.jd_path = (
+        str(save_upload(base, jd_filename, jd_bytes))
+        if jd_bytes is not None
+        else ""
+    )
 
     # build the RAG index (chunks + embeddings)
     try:

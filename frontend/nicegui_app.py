@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+from html import escape as html_escape
 import inspect
 import os
 from typing import Any
@@ -110,7 +111,13 @@ def score_color(score: float) -> str:
     return "#ef4444"
 
 
-def score_verdict(score: float) -> str:
+def score_verdict(score: float, ats: bool = False) -> str:
+    if ats:
+        if score >= 75:
+            return "ATS-ready"
+        if score >= 55:
+            return "Needs polish"
+        return "Needs work"
     if score >= 75:
         return "Strong match"
     if score >= 55:
@@ -402,7 +409,16 @@ def shell(active: str):
             if sid:
                 foot += f'Active posting: <b>{sid[:8]}</b><br>'
                 if analysis:
-                    foot += f'Match: <b>{analysis.get("match_score", 0):.1f}/100</b><br>'
+                    _foot_lbl = (
+                        "ATS"
+                        if (analysis.get("skill_match") or {}).get("mode")
+                        == "ats"
+                        else "Match"
+                    )
+                    foot += (
+                        f'{_foot_lbl}: '
+                        f'<b>{analysis.get("match_score", 0):.1f}/100</b><br>'
+                    )
             foot += "<br>RAG · LangGraph agent · structured scoring · approved export"
             ng_html(f'<div class="side-foot">{foot}</div>')
 
@@ -458,8 +474,9 @@ async def page_dashboard() -> None:
             )
             ng_html(
                 '<div style="color:#475569;font-size:15px;margin-bottom:18px;">'
-                'Upload your <b>resume</b> and a <b>job description</b> to start '
-                'the full pipeline: fit analysis → interview prep → resume tailoring.</div>'
+                'Upload your <b>resume</b> — add a <b>job description</b> for a '
+                'full fit analysis, or leave it out for an <b>ATS score</b> + job '
+                'recommendations.</div>'
             )
 
             with ui.card().classes("w-full q-pa-lg").style("border-radius:14px"):
@@ -518,25 +535,25 @@ async def page_dashboard() -> None:
                     data: dict[str, str] = {}
                     if jd_tabs.value == "jd_text":
                         txt = (jd_ta.value or "").strip()
-                        if len(txt) < 40:
+                        if txt and len(txt) < 40:
                             ui.notify(
-                                "Paste the job description text (min 40 chars).",
+                                "Pasted JD is too short (min 40 chars) — "
+                                "paste more, or clear it to run resume-only.",
                                 color="negative")
                             return
-                        data["job_description_text"] = txt
+                        if txt:
+                            data["job_description_text"] = txt
                     else:
                         jfile = picked.get("jd")
-                        if jfile is None:
-                            ui.notify("Please select the job description file.",
-                                      color="negative")
-                            return
-                        jd_name = jfile.name or "jd.pdf"
-                        jd_bytes = await _read_upload(jfile)
-                        if not jd_bytes:
-                            ui.notify("Could not read the JD file.",
-                                      color="negative")
-                            return
-                        files["job_description"] = (jd_name, jd_bytes)
+                        if jfile is not None:
+                            jd_name = jfile.name or "jd.pdf"
+                            jd_bytes = await _read_upload(jfile)
+                            if not jd_bytes:
+                                ui.notify("Could not read the JD file.",
+                                          color="negative")
+                                return
+                            files["job_description"] = (jd_name, jd_bytes)
+                        # no JD selected → resume-only: ATS + recommendations
 
                     with ui.dialog() as dlg, ui.card().classes(
                             "q-pa-xl").style("min-width:340px"):
@@ -599,13 +616,24 @@ async def page_dashboard() -> None:
                         print(f"[UI] navigate failed: {exc}", flush=True)
                         return
                     try:
+                        _lbl0 = (
+                            "ATS"
+                            if (analysis.get("skill_match") or {}).get("mode")
+                            == "ats"
+                            else "Match"
+                        )
                         ui.notify(
-                            f"Ready! Match {analysis.get('match_score', 0):.1f}/100 "
+                            f"Ready! {_lbl0} "
+                            f"{analysis.get('match_score', 0):.1f}/100 "
                             "— analysis completed automatically.",
                             color="positive")
                     except Exception:  # noqa: BLE001
                         pass
 
+                ui.label(
+                    "Job description optional — upload only your resume to "
+                    "get an ATS score + job-opening recommendations."
+                ).classes("text-caption text-grey-7 q-mt-sm")
                 ui.button("🚀 Create session (upload & analyze)",
                           on_click=create, color="primary").classes("q-mt-md")
             return
@@ -615,12 +643,16 @@ async def page_dashboard() -> None:
         if analysis:
             qs = tab_get("questions") or []
             answered = len(tab_get("evaluations") or {})
+            _ats = ((analysis.get("skill_match") or {}).get("mode") == "ats")
             cards = (
-                metric_card("MATCH SCORE",
+                metric_card("ATS SCORE" if _ats else "MATCH SCORE",
                             f"{analysis['match_score']:.1f}<small>/100</small>",
-                            "computed automatically on upload", good=True)
+                            "resume readiness · no JD"
+                            if _ats else "computed automatically on upload",
+                            good=True)
                 + metric_card("GAPS FOUND", str(len(analysis.get("gaps", []))),
-                              "experience & skill gaps")
+                              "resume improvements" if _ats
+                              else "experience & skill gaps")
                 + metric_card("INTERVIEW PROGRESS",
                               f"{answered}<small>/{len(qs)}</small>"
                               if qs else "—<small>/8</small>",
@@ -635,7 +667,7 @@ async def page_dashboard() -> None:
             ng_html(
                 f'<div class="cap" style="margin:14px 0 10px;">'
                 f'Session <b>{sid[:8]}</b> · 📄 {sess.get("resume_filename", "")}'
-                f' · 📋 {sess.get("jd_filename", "")} · status '
+                f' · 📋 {sess.get("jd_filename") or "no JD (ATS mode)"} · status '
                 f'<b>{sess.get("status", "")}</b></div>'
             )
 
@@ -643,30 +675,68 @@ async def page_dashboard() -> None:
             color = score_color(score)
             with ui.card().classes("w-full q-pa-lg q-mt-sm").style(
                     "border-radius:14px"):
+                _ats_card = ((analysis.get("skill_match") or {}).get("mode")
+                             == "ats")
                 jd_title = ((analysis.get("jd_requirements") or {}).get("title")
                             or "Target role")
-                ng_html(f'<div class="p-title">🎯 Skill Match — {jd_title}</div>')
+                if _ats_card:
+                    ng_html('<div class="p-title">📋 ATS Score — Resume '
+                            'readiness (no JD attached)</div>')
+                else:
+                    ng_html(f'<div class="p-title">🎯 Skill Match — {jd_title}</div>')
                 ng_html(
                     f'<div class="score-row">'
                     f'<div class="score" style="color:{color}">'
                     f'{score:.1f}<small>/100</small></div>'
                     f'<div class="verdict" style="color:{color}">'
-                    f'{score_verdict(score)}</div>'
+                    f'{score_verdict(score, _ats_card)}</div>'
                     f'<div class="track"><div class="fill" '
                     f'style="width:{min(score,100):.1f}%;background:'
                     f'linear-gradient(90deg,{color},{color}aa)"></div></div></div>'
                 )
                 sm = analysis.get("skill_match") or {}
-                req = sm.get("matched_required", [])
-                missing = sm.get("missing_required", [])
-                ng_html(
-                    '<div class="cap">Weighted: 70% required + 30% preferred '
-                    f'skills · {len(req)}/12 required matched</div>'
-                )
-                chips = "".join(f'<span class="chip">{s}</span>' for s in req)
-                chips += "".join(
-                    f'<span class="chip miss">{s} ✗</span>' for s in missing)
-                ng_html(f'<div class="chips">{chips}</div>')
+                if _ats_card:
+                    _checks = sm.get("checks") or []
+                    _passed = sum(1 for c in _checks if c.get("passed"))
+                    ng_html(
+                        '<div class="cap">ATS parser checks: <b>'
+                        f'{_passed}/{len(_checks)}</b> passed · structure, '
+                        'keywords & impact scoring</div>'
+                    )
+                    _chips = "".join(
+                        '<span class="chip'
+                        + (' miss' if not c.get("passed") else '')
+                        + '">'
+                        + ('✓ ' if c.get("passed") else '✗ ')
+                        + html_escape(str(c.get("name", "")))
+                        + '</span>'
+                        for c in _checks
+                    )
+                    ng_html(f'<div class="chips">{_chips}</div>')
+                    if sm.get("improvements"):
+                        _fixes = "".join(
+                            f'<li>{html_escape(str(i))}</li>'
+                            for i in sm["improvements"][:5]
+                        )
+                        ng_html(
+                            '<div class="cap" style="margin-top:8px;">'
+                            '<b>Top fixes before you apply:</b>'
+                            '<ul style="margin:4px 0 0 18px;padding:0;">'
+                            f'{_fixes}</ul></div>'
+                        )
+                else:
+                    req = sm.get("matched_required", [])
+                    missing = sm.get("missing_required", [])
+                    ng_html(
+                        '<div class="cap">Weighted: 70% required + 30% preferred '
+                        f'skills · {len(req)}/12 required matched</div>'
+                    )
+                    _chips = "".join(f'<span class="chip">{sc}</span>'
+                                     for sc in req)
+                    _chips += "".join(
+                        f'<span class="chip miss">{sc} ✗</span>'
+                        for sc in missing)
+                    ng_html(f'<div class="chips">{_chips}</div>')
                 if analysis.get("summary_text"):
                     ng_html(f'<div class="cap">{analysis["summary_text"]}</div>')
 
@@ -801,24 +871,58 @@ async def page_analysis() -> None:
                 f'<div class="score" style="color:{color}">{score:.1f}'
                 f'<small>/100</small></div>'
                 f'<div class="verdict" style="color:{color}">'
-                f'{score_verdict(score)}</div>'
+                f'{score_verdict(score, sm.get("mode") == "ats")}</div>'
                 f'<div class="track"><div class="fill" style="width:'
                 f'{min(score,100):.1f}%;background:{color}"></div></div></div>'
             )
             g = ui.row()
             with g:
-                for label, key, cls in [
-                    ("✅ Required matched", "matched_required", "chip"),
-                    ("➕ Preferred matched", "matched_preferred", "chip pref"),
-                    ("❌ Required missing", "missing_required", "chip miss"),
-                    ("⭐ Preferred missing", "missing_preferred", "chip warn"),
-                ]:
-                    items = sm.get(key, [])
-                    html = "".join(f'<span class="{cls}">{s}</span>'
-                                   for s in items) or "<i>none</i>"
-                    with ui.column().classes("q-pr-lg"):
-                        ng_html(f'<div class="sec">{label}</div>')
-                        ng_html(f'<div class="chips">{html}</div>')
+                if sm.get("mode") == "ats":
+                    _checks = sm.get("checks") or []
+                    _passed = sum(1 for c in _checks if c.get("passed"))
+                    ats_cols = [
+                        ("✅ ATS checks passed", [
+                            '<span class="chip'
+                            + (' miss' if not c.get("passed") else '')
+                            + '">'
+                            + ('✓ ' if c.get("passed") else '✗ ')
+                            + html_escape(str(c.get("name", "")))
+                            + '</span>'
+                            for c in _checks
+                        ]),
+                        ("💪 Strengths", [
+                            '<span class="chip pref">'
+                            + html_escape(str(st)) + '</span>'
+                            for st in (sm.get("strengths") or [])
+                        ]),
+                        ("🛠 Top fixes", [
+                            '<span class="chip warn">'
+                            + html_escape(str(fx)) + '</span>'
+                            for fx in (sm.get("improvements") or [])
+                        ]),
+                    ]
+                    for label, parts in ats_cols:
+                        _body = "".join(parts) or "<i>none</i>"
+                        with ui.column().classes("q-pr-lg"):
+                            ng_html(f'<div class="sec">{label}</div>')
+                            ng_html(f'<div class="chips">{_body}</div>')
+                    ng_html(
+                        f'<div class="cap" style="margin-top:6px;">'
+                        f'{_passed}/{len(_checks)} parser checks passed</div>'
+                    )
+                else:
+                    for label, key, cls in [
+                        ("✅ Required matched", "matched_required", "chip"),
+                        ("➕ Preferred matched", "matched_preferred", "chip pref"),
+                        ("❌ Required missing", "missing_required", "chip miss"),
+                        ("⭐ Preferred missing", "missing_preferred", "chip warn"),
+                    ]:
+                        items = sm.get(key, [])
+                        part = "".join(f'<span class="{cls}">{it}</span>'
+                                       for it in items) or "<i>none</i>"
+                        with ui.column().classes("q-pr-lg"):
+                            ng_html(f'<div class="sec">{label}</div>')
+                            ng_html(f'<div class="chips">{part}</div>')
             if sm.get("rationale"):
                 ng_html(f'<div class="cap">{sm["rationale"]}</div>')
 
@@ -1013,31 +1117,52 @@ async def page_jobs() -> None:
 
         if analysis:
             jd = analysis.get("jd_requirements") or {}
+            rp = analysis.get("resume_profile") or {}
+            _ats_mode = (analysis.get("skill_match") or {}).get("mode") == "ats"
+            # resume-only sessions: show the profile the search was based on
+            role = (jd.get("title") or "").strip()
+            if not role:
+                for exp in rp.get("experience") or []:
+                    role = str((exp or {}).get("role") or "").strip()
+                    if role:
+                        break
             with ui.card().classes("w-full q-pa-lg").style("border-radius:14px"):
-                ng_html(f'<div class="p-title">{jd.get("title") or "Target role"}'
-                        f'</div>')
-                ng_html(
-                    f'<div class="cap">{jd.get("company") or "—"} · min '
-                    f'experience: {jd.get("min_years", 0)} yrs</div>'
-                )
-                with ui.row():
-                    with ui.column():
-                        ng_html('<div class="sec">Required skills</div>')
-                        ng_html('<div class="chips">' + "".join(
-                            f'<span class="chip miss">{s}</span>'
-                            for s in jd.get("required_skills", [])) +
-                            "</div>")
-                    with ui.column():
-                        ng_html('<div class="sec">Preferred skills</div>')
-                        ng_html('<div class="chips">' + "".join(
-                            f'<span class="chip warn">{s}</span>'
-                            for s in jd.get("preferred_skills", [])) +
-                            "</div>")
-                if jd.get("keywords"):
-                    ng_html('<div class="sec">Screening keywords</div>')
+                ng_html(f'<div class="p-title">'
+                        f'{html_escape(role) or "Target role"}</div>')
+                if _ats_mode:
+                    ng_html(
+                        f'<div class="cap">Search based on your resume '
+                        f'({"no JD attached"}) · '
+                        f'{len(rp.get("skills") or [])} skills detected</div>'
+                    )
+                    ng_html('<div class="sec">Your skills (search basis)</div>')
                     ng_html('<div class="chips">' + "".join(
-                        f'<span class="chip pref">{k}</span>'
-                        for k in jd.get("keywords", [])) + "</div>")
+                        f'<span class="chip pref">'
+                        f'{html_escape(str(k))}</span>'
+                        for k in (rp.get("skills") or [])[:18]) + "</div>")
+                else:
+                    ng_html(
+                        f'<div class="cap">{jd.get("company") or "—"} · min '
+                        f'experience: {jd.get("min_years", 0)} yrs</div>'
+                    )
+                    with ui.row():
+                        with ui.column():
+                            ng_html('<div class="sec">Required skills</div>')
+                            ng_html('<div class="chips">' + "".join(
+                                f'<span class="chip miss">{sc}</span>'
+                                for sc in jd.get("required_skills", [])) +
+                                "</div>")
+                        with ui.column():
+                            ng_html('<div class="sec">Preferred skills</div>')
+                            ng_html('<div class="chips">' + "".join(
+                                f'<span class="chip warn">{sc}</span>'
+                                for sc in jd.get("preferred_skills", [])) +
+                                "</div>")
+                    if jd.get("keywords"):
+                        ng_html('<div class="sec">Screening keywords</div>')
+                        ng_html('<div class="chips">' + "".join(
+                            f'<span class="chip pref">{k}</span>'
+                            for k in jd.get("keywords", [])) + "</div>")
         elif sid:
             ui.notify("Run the Analysis page to extract structured "
                       "requirements.", color="warning")
@@ -1116,7 +1241,7 @@ async def page_jobs() -> None:
             ng_html('<div class="cap">Nothing here yet.</div>')
         else:
             labels = {
-                f"📋 {s['jd_filename']} · {s['id'][:8]} · "
+                f"📋 {s['jd_filename'] or '—'} · {s['id'][:8]} · "
                 f"{str(s['created_at'])[:10]} · {s['status']}": s["id"]
                 for s in sessions
             }
@@ -1143,7 +1268,8 @@ async def page_jobs() -> None:
                     {"name": "status", "label": "Status", "field": "status",
                      "align": "left"},
                 ],
-                rows=[{"id": s["id"][:8], "jd_filename": s["jd_filename"],
+                rows=[{"id": s["id"][:8],
+                       "jd_filename": s["jd_filename"] or "—",
                        "created": str(s["created_at"])[:16],
                        "status": s["status"]} for s in sessions],
                 row_key="id",
@@ -1368,7 +1494,7 @@ async def page_settings() -> None:
         if sid:
             ui.code(sid)
             ng_html(f'<div class="cap">{sess.get("resume_filename", "")} + '
-                    f'{sess.get("jd_filename", "")} · status '
+                    f'{sess.get("jd_filename") or "no JD"} · status '
                     f'{sess.get("status", "?")}</div>')
 
             def start_over() -> None:

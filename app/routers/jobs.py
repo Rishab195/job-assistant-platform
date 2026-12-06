@@ -37,20 +37,32 @@ PROVIDER_TIMEOUT = 15
 # ---------------------------------------------------------------------------
 
 def _candidate_profile(analysis: Any) -> tuple[str, list[str]]:
-    """Return (search query, lowercase skill universe) from an analysis row."""
+    """Return (search query, lowercase skill universe) from an analysis row.
+
+    With a JD: query = JD title. Resume-only (ATS) sessions: query = the
+    candidate's most recent role, so recommendations target real openings.
+    """
     jd = (getattr(analysis, "jd_requirements", None) or {})
     sm = (getattr(analysis, "skill_match", None) or {})
+    rp = (getattr(analysis, "resume_profile", None) or {})
     skills: list[str] = []
     for key in ("required_skills", "preferred_skills", "keywords"):
         skills.extend(jd.get(key) or [])
     for key in ("matched_required", "matched_preferred"):
         skills.extend(sm.get(key) or [])
+    skills.extend(rp.get("skills") or [])
     seen: set[str] = set()
     skills = [
         s.lower().strip() for s in skills
         if s and s.lower().strip() and not (s.lower().strip() in seen or seen.add(s.lower().strip()))
     ]
     query = (jd.get("title") or "").strip()
+    if not query:
+        for exp in rp.get("experience") or []:
+            role = str((exp or {}).get("role") or "").strip()
+            if role:
+                query = role
+                break
     if not query:
         query = " ".join(skills[:5]) or "software developer"
     return query, skills
@@ -255,8 +267,15 @@ def job_matches(
         job["match_score"] = _match_score(
             f"{job['title']} {job['description']} {job['company']}", skills
         )
-    jobs.sort(key=lambda j: (j.get("match_score") is not None, j.get("match_score") or 0),
-              reverse=True)
+    # 1) newest posting first …
+    jobs.sort(key=lambda j: str(j.get("posted_at") or ""), reverse=True)
+    # 2) … then best resume match first (stable → date breaks ties)
+    jobs.sort(
+        key=lambda j: j["match_score"]
+        if isinstance(j.get("match_score"), (int, float))
+        else -1,
+        reverse=True,
+    )
     jobs = jobs[:limit]
 
     return {
