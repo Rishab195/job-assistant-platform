@@ -1310,10 +1310,15 @@ async def page_jobs() -> None:
                     color="info" if state["items"] else "warning",
                 )
 
-        def _on_change(_e: Any = None) -> None:
-            if not (search_in.value or "").strip():
+        async def _on_change(_e: Any = None) -> None:
+            term = (search_in.value or "").strip()
+            if not term:
+                # cleared: restore the profile-based list *and* its deep links
                 state["items"] = list(state["all"])
-            _render(search_in.value or "")
+                _render("")
+                await _search("")
+                return
+            _render(term)
 
         async def _click_search() -> None:
             await _search()
