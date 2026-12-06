@@ -1269,19 +1269,19 @@ async def page_jobs() -> None:
             if needle:
                 toks = [t for t in needle.split() if t]
 
-                def _hit(j: dict[str, Any]) -> bool:
+                def _hits(j: dict[str, Any]) -> int:
                     blob = " ".join(
                         str(j.get(k) or "")
                         for k in ("title", "company", "location", "description")
                     ).lower()
-                    return all(t in blob for t in toks)
-                items = [j for j in items if _hit(j)]
+                    return sum(1 for t in toks if t in blob)
+                items = [j for j in items if _hits(j) > 0]
             with jobs_box:
                 if not items:
                     shown = html.escape(label if label is not None else term)
                     ng_html('<div class="cap">No postings match “'
-                            + shown + '”. Try another role or company — '
-                            'or use the direct searches below.</div>')
+                            + shown + '”. Press Enter to search again, or use '
+                            'the direct searches below.</div>')
                     return
                 for j in items:
                     _card(j)

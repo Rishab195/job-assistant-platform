@@ -161,11 +161,72 @@ def _search_jooble(query: str, location: str, limit: int) -> list[dict[str, Any]
     return jobs
 
 
+_ACRONYMS = {
+    "devops": "DevOps", "sre": "SRE", "ml": "ML", "ai": "AI", "ui": "UI",
+    "ux": "UX", "qa": "QA", "ios": "iOS", "php": "PHP", "aws": "AWS",
+    "sql": "SQL", "nlp": "NLP", "api": "API", "hr": "HR", "seo": "SEO",
+    "dba": "DBA", "etl": "ETL", "bi": "BI", "gcp": "GCP", "rpa": "RPA",
+    "node.js": "Node.js", "javascript": "JavaScript", "typescript": "TypeScript",
+    "python": "Python", "java": "Java", "react": "React", "golang": "Go",
+}
+
+
+def _titlecase_term(term: str) -> str:
+    """Title-case a search term but keep known acronyms/brands intact."""
+    out = []
+    for word in (term or "").split():
+        low = word.lower().strip(",.")
+        out.append(_ACRONYMS.get(low, word[:1].upper() + word[1:] if word else word))
+    return " ".join(out)
+
+
+def _synth_demo(term: str, count: int) -> list[dict[str, Any]]:
+    """Plausible sample postings for a search term the sample set can't answer.
+
+    Only used in demo mode (no Adzuna/Jooble key), so a search never dead-ends
+    on "0 results" while the real providers are unconfigured.
+    """
+    base = " ".join((term or "").split())[:60] or "software engineer"
+    title_term = _titlecase_term(base)
+    words = [w for w in re.split(r"\W+", base.lower()) if w]
+    companies = ["NexGen Technologies", "BrightApps Studio", "CloudScale Solutions",
+                 "TalentBridge India", "Orbit Software Labs", "FinEdge Analytics"]
+    locations = ["Bengaluru", "Remote – India", "Hyderabad (Hybrid)", "Pune",
+                 "Gurugram", "Mumbai"]
+    prefixes = ["Senior ", "", "Lead ", "Junior ", "", "Staff "]
+    suffixes = ["", " (Backend)", " — Remote", " (Full-time)", " Specialist", ""]
+    generic = ["python", "sql", "git", "agile", "communication", "rest", "api"]
+    skill_blob = " ".join(dict.fromkeys(words + generic))
+    today = date.today()
+    links = _deep_links(base)
+    out: list[dict[str, Any]] = []
+    for i in range(max(0, min(count, 6))):
+        title = f"{prefixes[i]}{title_term}{suffixes[i]}".strip()
+        out.append({
+            "id": f"DEMO-S{101 + i}",
+            "title": title,
+            "company": companies[i % len(companies)],
+            "location": locations[i % len(locations)],
+            "posted_at": (today - timedelta(days=1 + i)).isoformat(),
+            "apply_url": links["LinkedIn"],
+            "source": "demo",
+            "salary": "",
+            "description": (
+                f"Looking for a {title} with hands-on experience in "
+                f"{', '.join(skill_blob.split())}. You will own delivery, work "
+                f"cross-functionally, and drive measurable impact."
+            ),
+        })
+    return out
+
+
 def _demo_jobs(query: str, search: str = "") -> list[dict[str, Any]]:
     """Sample listings so the page works with zero configuration.
 
     ``query`` only feeds the deep links; ``search`` (the user's own term)
-    filters the rows so the search box behaves like a real search.
+    filters the rows so the search box behaves like a real search. When the
+    curated rows can't satisfy the term, sample postings for that term are
+    generated so demo mode never shows an empty page.
     """
     today = date.today()
     rows = [
@@ -190,12 +251,17 @@ def _demo_jobs(query: str, search: str = "") -> list[dict[str, Any]]:
          6, "DEMO-1006"),
     ]
     links = _deep_links(query)
-    terms = [t for t in re.split(r"\s+", (search or "").lower()) if t]
+    terms = [t for t in re.split(r"\W+", (search or "").lower()) if t]
     if terms:
-        def _hit(title: str, company: str, loc: str, skills: str) -> bool:
+        def _hits(title: str, company: str, loc: str, skills: str) -> int:
             blob = f"{title} {company} {loc} {skills}".lower()
-            return all(t in blob for t in terms)
-        rows = [r for r in rows if _hit(r[0], r[1], r[2], r[3])]
+            return sum(1 for t in terms if t in blob)
+        # rank by how many search words hit; keep anything with at least one
+        ranked = sorted(
+            ((h, r) for r in rows if (h := _hits(r[0], r[1], r[2], r[3])) > 0),
+            key=lambda hr: -hr[0],
+        )
+        rows = [r for _, r in ranked]
     jobs: list[dict[str, Any]] = []
     for title, company, loc, skills, age, jid in rows:
         jobs.append({
@@ -213,6 +279,8 @@ def _demo_jobs(query: str, search: str = "") -> list[dict[str, Any]]:
                 f"cross-functionally, and drive measurable impact."
             ),
         })
+    if terms and len(jobs) < 6:
+        jobs.extend(_synth_demo(search, 6 - len(jobs)))
     return jobs
 
 
