@@ -251,6 +251,16 @@ CSS = """<link rel="preload" href="/job-static/material-icons.woff2" as="font" t
   .chip.pref { background: #e0f2fe; color: #075985; }
   .chip.warn { background: #fef3c7; color: #92400e; }
   .sec { color: #334155; font-weight: 700; font-size: 14px; margin: 14px 0 4px; }
+  /* real <a> buttons: they work even when a click has to cross the websocket */
+  .btn-link { display: inline-flex; align-items: center; gap: 4px;
+              border: 1px solid #2563eb; color: #2563eb; background: #ffffff;
+              border-radius: 8px; padding: 6px 14px; font-size: 13px;
+              font-weight: 600; text-decoration: none; line-height: 1.2;
+              transition: background .15s ease, color .15s ease;
+              margin-top: 10px; }
+  .btn-link:hover { background: #2563eb; color: #ffffff; }
+  .row-links { display: flex; flex-wrap: wrap; gap: 8px; }
+  .row-links .btn-link { margin-top: 0; }
 
   /* ---- Material icon font (the shipped Quasar CSS never sets the family,
      so ligature text like "add_box" was rendering as raw words) ---- */
@@ -1178,26 +1188,66 @@ async def page_jobs() -> None:
         except RuntimeError as exc:
             ui.notify(str(exc)[:300], color="negative")
             jobs_data = {}
-        jobs = jobs_data.get("jobs") or []
-        if jobs and not jobs_data.get("providers_configured"):
+        base_params = {"session_id": sid} if sid else {}
+        state: dict[str, Any] = {
+            "all": list(jobs_data.get("jobs") or []),   # default result set
+            "items": list(jobs_data.get("jobs") or []),  # shown right now
+        }
+        if state["all"] and not jobs_data.get("providers_configured"):
             ng_html('<div class="cap">Sample listings shown — add free '
                     'Adzuna/Jooble API keys in <code>.env</code> (see '
                     '<code>.env.example</code>) for live jobs.</div>')
-        for j in jobs:
+
+        # ---- search bar: job role or company ----
+        with ui.row().classes("w-full items-center no-wrap q-gutter-sm q-mt-sm"):
+            search_in = ui.input(
+                placeholder="Search by job role or company…"
+            ).props("outlined dense clearable debounce=350").classes("col")
+            search_btn = ui.button("🔍 Search").props(
+                "outline color=primary size=sm")
+
+        jobs_box = ui.column().classes("w-full").style("gap:10px;")
+        deep_row = ui.row().classes("row-links q-mt-md")
+        attr_row = ui.row().classes("w-full")
+
+        def _btn_link(label: str, url: str) -> None:
+            """A real <a target=_blank> — no server round-trip, never blocked."""
+            ui.link(label, url, new_tab=True).classes("btn-link").props(
+                "rel=noopener noreferrer"
+            )
+
+        def _render_links(data: dict[str, Any]) -> None:
+            deep_row.clear()
+            attr_row.clear()
+            deep = data.get("deep_links") or {}
+            if deep:
+                with deep_row:
+                    ng_html('<div class="sec" style="width:100%;'
+                            'margin-top:4px;">Search directly on</div>')
+                with deep_row:
+                    for lbl, u in deep.items():
+                        _btn_link(f"{lbl} ↗", str(u))
+            attr = data.get("attribution")
+            if attr:
+                with attr_row:
+                    _btn_link(str(attr.get("label") or "Source"),
+                              str(attr.get("url") or "https://www.adzuna.com"))
+
+        def _card(j: dict[str, Any]) -> None:
             score = j.get("match_score")
             chip_cls = "pref" if (score or 0) >= 60 else "warn"
             with ui.card().classes("w-full q-pa-md").style("border-radius:12px"):
                 with ui.row().classes("items-center w-full no-wrap q-gutter-md"):
                     ng_html('<div class="p-title" style="flex:1;">'
-                            + html.escape(j.get("title") or "Untitled role")
+                            + html.escape(str(j.get("title") or "Untitled role"))
                             + '</div>')
                     if score is not None:
                         ng_html(f'<span class="chip {chip_cls}">'
                                 f'{score}% match</span>')
                 ng_html(
                     '<div class="cap">'
-                    + html.escape(j.get("company") or "—") + ' · '
-                    + html.escape(j.get("location") or "—") + ' · posted '
+                    + html.escape(str(j.get("company") or "—")) + ' · '
+                    + html.escape(str(j.get("location") or "—")) + ' · posted '
                     + html.escape(str(j.get("posted_at") or "—")) + ' · Job ID: '
                     + html.escape(str(j.get("id") or "—")) + ' · source: '
                     + html.escape(str(j.get("source") or "—"))
@@ -1210,26 +1260,73 @@ async def page_jobs() -> None:
                     ng_html('<div class="cap">'
                             + html.escape(str(j["description"])) + '</div>')
                 if j.get("apply_url"):
-                    ui.button(
-                        "Apply ↗",
-                        on_click=lambda u=j["apply_url"]: ui.open(u),
-                    ).props("outline color=primary size=sm")
-        deep = jobs_data.get("deep_links") or {}
-        if deep:
-            ng_html('<div class="sec">Search directly on</div>')
-            with ui.row().classes("q-gutter-sm"):
-                for _label, _url in deep.items():
-                    ui.button(
-                        f"{_label} ↗",
-                        on_click=lambda u=_url: ui.open(u),
-                    ).props("outline size=sm")
-        attr = jobs_data.get("attribution")
-        if attr:
-            ng_html('<div class="cap"><a href="'
-                    + html.escape(attr.get("url") or "#")
-                    + '" target="_blank" rel="noopener">'
-                    + html.escape(attr.get("label") or "")
-                    + '</a></div>')
+                    _btn_link("Apply ↗", str(j["apply_url"]))
+
+        def _render(term: str = "", label: str | None = None) -> None:
+            jobs_box.clear()
+            needle = (term or "").strip().lower()
+            items = state["items"]
+            if needle:
+                toks = [t for t in needle.split() if t]
+
+                def _hit(j: dict[str, Any]) -> bool:
+                    blob = " ".join(
+                        str(j.get(k) or "")
+                        for k in ("title", "company", "location", "description")
+                    ).lower()
+                    return all(t in blob for t in toks)
+                items = [j for j in items if _hit(j)]
+            with jobs_box:
+                if not items:
+                    shown = html.escape(label if label is not None else term)
+                    ng_html('<div class="cap">No postings match “'
+                            + shown + '”. Try another role or company — '
+                            'or use the direct searches below.</div>')
+                    return
+                for j in items:
+                    _card(j)
+
+        async def _search(term: str | None = None) -> None:
+            want = (term if term is not None
+                    else (search_in.value or "")).strip()
+            params = dict(base_params)
+            if want:
+                params["q"] = want
+            try:
+                data = await api("GET", "/api/jobs/matches", params=params)
+            except RuntimeError as exc:
+                ui.notify(str(exc)[:300], color="negative")
+                return
+            state["items"] = list(data.get("jobs") or [])
+            if not want:
+                state["all"] = list(state["items"])
+            _render_links(data)
+            # server already filtered a live search; keep the term for the
+            # empty-state message
+            _render("", want)
+            if want:
+                ui.notify(
+                    f'{len(state["items"])} posting(s) for “{want}”',
+                    color="info" if state["items"] else "warning",
+                )
+
+        def _on_change(_e: Any = None) -> None:
+            if not (search_in.value or "").strip():
+                state["items"] = list(state["all"])
+            _render(search_in.value or "")
+
+        async def _click_search() -> None:
+            await _search()
+
+        async def _enter_search() -> None:
+            await _search()
+
+        search_btn.on_click(_click_search)
+        search_in.on("keydown.enter", _enter_search)
+        search_in.on_value_change(_on_change)
+
+        _render_links(jobs_data)
+        _render("")
 
         ng_html('<div class="sec" style="font-size:17px;">All postings</div>')
         try:

@@ -161,8 +161,12 @@ def _search_jooble(query: str, location: str, limit: int) -> list[dict[str, Any]
     return jobs
 
 
-def _demo_jobs(query: str) -> list[dict[str, Any]]:
-    """Sample listings so the page works with zero configuration."""
+def _demo_jobs(query: str, search: str = "") -> list[dict[str, Any]]:
+    """Sample listings so the page works with zero configuration.
+
+    ``query`` only feeds the deep links; ``search`` (the user's own term)
+    filters the rows so the search box behaves like a real search.
+    """
     today = date.today()
     rows = [
         ("Senior Python Backend Engineer", "NexGen Technologies", "Bengaluru",
@@ -186,6 +190,12 @@ def _demo_jobs(query: str) -> list[dict[str, Any]]:
          6, "DEMO-1006"),
     ]
     links = _deep_links(query)
+    terms = [t for t in re.split(r"\s+", (search or "").lower()) if t]
+    if terms:
+        def _hit(title: str, company: str, loc: str, skills: str) -> bool:
+            blob = f"{title} {company} {loc} {skills}".lower()
+            return all(t in blob for t in terms)
+        rows = [r for r in rows if _hit(r[0], r[1], r[2], r[3])]
     jobs: list[dict[str, Any]] = []
     for title, company, loc, skills, age, jid in rows:
         jobs.append({
@@ -213,6 +223,7 @@ def _demo_jobs(query: str) -> list[dict[str, Any]]:
 @router.get("/jobs/matches")
 def job_matches(
     session_id: str | None = Query(None, description="Session to score against"),
+    q: str = Query("", description="Search term: job role or company"),
     location: str = Query("", description="Optional location filter"),
     limit: int = Query(12, ge=1, le=25),
     db: DbSession = Depends(get_db),
@@ -233,6 +244,10 @@ def job_matches(
 
     if not query:
         query = "software developer"
+    search = (q or "").strip()[:120]
+    if search:
+        # an explicit search wins over the profile-derived query
+        query = search
 
     jobs: list[dict[str, Any]] = []
     provider = "demo"
@@ -260,7 +275,7 @@ def job_matches(
             logger.warning("Jooble search failed: %s", exc)
             jobs = []
     if not jobs:
-        jobs = _demo_jobs(query)
+        jobs = _demo_jobs(query, search)
         provider = "demo"
 
     for job in jobs:
@@ -280,6 +295,7 @@ def job_matches(
 
     return {
         "query": query,
+        "search": search,
         "provider": provider,
         "providers_configured": configured,
         "attribution": attribution,
