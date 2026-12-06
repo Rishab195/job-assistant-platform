@@ -1,0 +1,22 @@
+# Secrets — never commit
+.env
+
+# Local data (SQLite DB, uploaded resumes, exports)
+data/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs & local databases
+*.log
+*.db

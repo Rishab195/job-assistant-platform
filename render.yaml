@@ -1,0 +1,35 @@
+# Render Blueprint — Job Assistant Platform (free tier)
+# Render reads this file automatically when you connect the repo.
+services:
+  # ---- FastAPI backend ----
+  - type: web
+    name: job-assistant-api
+    runtime: docker
+    plan: free
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:///./data/dev.db
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false # you paste your key in the Render dashboard
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: UPLOAD_DIR
+        value: data/uploads
+      - key: EXPORT_DIR
+        value: data/exports
+
+  # ---- NiceGUI frontend ----
+  - type: web
+    name: job-assistant-ui
+    runtime: docker
+    plan: free
+    startCommand: python frontend/nicegui_app.py
+    healthCheckPath: /
+    envVars:
+      # Render gives every service a public https://<name>.onrender.com URL
+      - key: NICEGUI_API_URL
+        value: https://job-assistant-api.onrender.com
